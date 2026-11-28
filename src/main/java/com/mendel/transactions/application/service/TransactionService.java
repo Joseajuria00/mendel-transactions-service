@@ -29,8 +29,8 @@ public class TransactionService {
      *
      * @throws InvalidTransactionException if the transaction is invalid, its parent does not exist, or a cycle is formed
      */
-    // Serializes writes so cycle validation and persistence execute atomically.
     public synchronized void createOrUpdateTransaction(Long id, BigDecimal amount, String type, Long parentId) {
+        // synchronized: cycle validation and save must be atomic across concurrent writers
         Transaction transaction = new Transaction(id, amount, type, parentId);
         if (parentId != null) {
             if (!transactionRepository.existsById(parentId)) {
