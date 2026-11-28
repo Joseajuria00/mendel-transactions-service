@@ -8,12 +8,4 @@ public class TransactionNotFoundException extends RuntimeException {
     public TransactionNotFoundException(Long transactionId) {
         super("Transaction not found with id: " + transactionId);
     }
-
-    public TransactionNotFoundException(String message) {
-        super(message);
-    }
-
-    public TransactionNotFoundException(String message, Throwable cause) {
-        super(message, cause);
-    }
 }

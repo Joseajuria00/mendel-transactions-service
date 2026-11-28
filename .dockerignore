@@ -6,7 +6,6 @@ Dockerfile
 *.iml
 *.iws
 *.ipr
-.antigravity
 target
 out
 *.md
