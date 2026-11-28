@@ -4,7 +4,7 @@ import com.mendel.transactions.domain.exception.InvalidTransactionException;
 import com.mendel.transactions.domain.exception.TransactionNotFoundException;
 import com.mendel.transactions.infrastructure.persistence.InMemoryTransactionRepository;
 import java.math.BigDecimal;
-import java.util.Set;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,10 +30,10 @@ class TransactionServiceTest {
 
     @Test
     void createOrUpdateTransaction_createsRootAndChildTransactions() {
+        service.createOrUpdateTransaction(2L, new BigDecimal("250.00"), "cars", null);
         service.createOrUpdateTransaction(1L, new BigDecimal("100.00"), "cars", null);
-        service.createOrUpdateTransaction(2L, new BigDecimal("250.00"), "cars", 1L);
 
-        assertEquals(Set.of(1L, 2L), service.getTransactionIdsByType("cars"));
+        assertEquals(List.of(1L, 2L), service.getTransactionIdsByType("cars"));
         assertTrue(service.getTransactionIdsByType("unknown").isEmpty());
     }
 
@@ -152,6 +152,43 @@ class TransactionServiceTest {
             assertNotEquals(parentOf1 == null ? -1L : parentOf1, parentOf2 == null ? -1L : parentOf2);
             assertTrue((parentOf1 == null && Long.valueOf(1L).equals(parentOf2))
                     || (parentOf2 == null && Long.valueOf(2L).equals(parentOf1)));
+        }
+    }
+
+    @Test
+    void getTransitiveSum_remainsConsistentDuringConcurrentReparenting() throws Exception {
+        service.createOrUpdateTransaction(1L, new BigDecimal("100"), "root", null);
+        service.createOrUpdateTransaction(2L, new BigDecimal("100"), "branch", 1L);
+        service.createOrUpdateTransaction(3L, new BigDecimal("100"), "branch", 1L);
+        service.createOrUpdateTransaction(4L, new BigDecimal("500"), "leaf", 3L);
+
+        int iterations = 2000;
+        CountDownLatch startLatch = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> writer = executor.submit(() -> {
+                startLatch.await();
+                for (int i = 0; i < iterations; i++) {
+                    long parentId = (i % 2 == 0) ? 2L : 3L;
+                    service.createOrUpdateTransaction(4L, new BigDecimal("500"), "leaf", parentId);
+                }
+                return null;
+            });
+
+            Future<?> reader = executor.submit(() -> {
+                startLatch.await();
+                for (int i = 0; i < iterations; i++) {
+                    BigDecimal sum = service.getTransitiveSum(1L);
+                    assertEquals(new BigDecimal("800"), sum);
+                }
+                return null;
+            });
+
+            startLatch.countDown();
+            writer.get(15, TimeUnit.SECONDS);
+            reader.get(15, TimeUnit.SECONDS);
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
         }
     }
 }
