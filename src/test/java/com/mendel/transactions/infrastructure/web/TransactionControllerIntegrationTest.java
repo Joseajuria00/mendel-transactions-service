@@ -274,4 +274,22 @@ class TransactionControllerIntegrationTest {
                         .content("plain text"))
                 .andExpect(status().isUnsupportedMediaType());
     }
+
+    @Test
+    void createTransaction_returnsBadRequestOnFractionalParentId() throws Exception {
+        mockMvc.perform(put("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"amount": 500, "type": "cars"}
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/11")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"amount": 100, "type": "cars", "parent_id": 10.5}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
 }
