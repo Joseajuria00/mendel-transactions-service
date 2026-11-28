@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -190,5 +191,17 @@ class TransactionServiceTest {
             executor.shutdown();
             assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
         }
+    }
+
+    @Test
+    @Timeout(5)
+    void getTransitiveSum_handlesDeepChainWithoutStackOverflow() {
+        int depth = 5000;
+        for (long i = 1; i <= depth; i++) {
+            Long parentId = (i == 1) ? null : i - 1;
+            service.createOrUpdateTransaction(i, BigDecimal.ONE, "chain", parentId);
+        }
+
+        assertEquals(BigDecimal.valueOf(depth), service.getTransitiveSum(1L));
     }
 }
