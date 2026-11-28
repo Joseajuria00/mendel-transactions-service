@@ -1,0 +1,15 @@
+.git
+.gitignore
+.dockerignore
+Dockerfile
+.idea
+*.iml
+*.iws
+*.ipr
+.antigravity
+target
+out
+*.md
+*.log
+.DS_Store
+Thumbs.db
