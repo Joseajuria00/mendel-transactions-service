@@ -34,14 +34,19 @@ com.mendel.transactions
 
 ## Design Decisions & Trade-offs
 
-- **Secondary Indexes & Concurrency:** `InMemoryTransactionRepository` maintains secondary indexes (`idsByType` and `childIdsByParentId`) alongside the primary store, coordinated by a `ReentrantReadWriteLock`. This enables $O(1)$ / $O(k)$ lookups without full scans while keeping the primary map and both indexes consistent on updates/reparenting.
-- **Write Serialization vs. Read Snapshot:** `TransactionService.createOrUpdateTransaction` is `synchronized` so parent existence checks, cycle detection, and persistence execute atomically without race conditions. `getTransitiveSum` performs non-blocking reads across repository calls, prioritizing read throughput over an isolated global snapshot. All state is in-memory and volatile across restarts.
+- **Secondary Indexes & Repository Concurrency:** `InMemoryTransactionRepository` maintains secondary indexes (`idsByType` and `childIdsByParentId`) alongside the primary store, coordinated by a `ReentrantReadWriteLock`. This enables $O(1)$ / $O(k)$ lookups without full scans while keeping the primary map and both indexes consistent on updates/reparenting.
+- **Service-Level Read-Write Lock:** `TransactionService` uses a `ReentrantReadWriteLock` (`writeLock` on `createOrUpdateTransaction`, `readLock` around `getTransactionIdsByType` and the entire BFS traversal in `getTransitiveSum`). This guarantees consistent snapshots during concurrent reparenting without blocking concurrent readers. All state is in-memory and volatile across restarts.
+- **Deterministic Ordering:** `GET /transactions/types/{type}` returns an ascending sorted `List<Long>` so responses are deterministic regardless of internal hash set iteration order.
 - **Iterative BFS & Cycle Prevention:** `getTransitiveSum` traverses descendants using an iterative BFS (`ArrayDeque`) with a `visited` set safeguard to avoid `StackOverflowError` on deep hierarchies. `createOrUpdateTransaction` walks ancestors upward before saving to reject direct and indirect cycles.
-- **Monetary Precision (`BigDecimal`):** Amounts are stored and summed using `BigDecimal` internally to avoid IEEE-754 floating-point rounding drift.
+- **Monetary Precision & Domain Assumptions:**
+  - Amounts are stored and summed using `BigDecimal` to avoid IEEE-754 floating-point rounding drift, with scale bounded to `[-350, 350]` to prevent arithmetic overflow/DoS on extreme exponents.
+  - Negative and zero amounts are allowed (e.g., refunds or adjustments).
+  - `type` is case-sensitive and stored without automatic trimming (blank values are rejected).
+  - Unknown JSON properties in request payloads are ignored by default.
 - **HTTP Semantics & Contract Scope:**
   - `PUT /transactions/{transaction_id}` acts as an idempotent full replacement (*upsert* with client-supplied ID).
   - Additional read endpoints (`GET /transactions`, `GET /transactions/{id}`) were intentionally omitted to adhere strictly to the challenge specification.
-  - Validation errors, missing parents, and cyclic relationships return `400 Bad Request`; missing transactions return `404 Not Found`.
+  - Validation errors, non-existent `parent_id` references, and cyclic relationships return `400 Bad Request`; missing transactions return `404 Not Found`.
 
 ## How to Run & Test
 
