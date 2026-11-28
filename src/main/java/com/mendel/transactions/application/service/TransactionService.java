@@ -8,7 +8,10 @@ import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import org.springframework.stereotype.Service;
 
 /**
@@ -19,6 +22,9 @@ import org.springframework.stereotype.Service;
 public class TransactionService {
 
     private final TransactionRepository transactionRepository;
+    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
+    private final Lock readLock = lock.readLock();
+    private final Lock writeLock = lock.writeLock();
 
     public TransactionService(TransactionRepository transactionRepository) {
         this.transactionRepository = transactionRepository;
@@ -29,20 +35,31 @@ public class TransactionService {
      *
      * @throws InvalidTransactionException if the transaction is invalid, its parent does not exist, or a cycle is formed
      */
-    public synchronized void createOrUpdateTransaction(Long id, BigDecimal amount, String type, Long parentId) {
-        // synchronized: cycle validation and save must be atomic across concurrent writers
+    public void createOrUpdateTransaction(Long id, BigDecimal amount, String type, Long parentId) {
         Transaction transaction = new Transaction(id, amount, type, parentId);
-        if (parentId != null) {
-            if (!transactionRepository.existsById(parentId)) {
-                throw new InvalidTransactionException("Parent transaction not found: " + parentId);
+        writeLock.lock();
+        try {
+            if (parentId != null) {
+                if (!transactionRepository.existsById(parentId)) {
+                    throw new InvalidTransactionException("Parent transaction not found: " + parentId);
+                }
+                validateNoCycle(id, parentId);
             }
-            validateNoCycle(id, parentId);
+            transactionRepository.save(transaction);
+        } finally {
+            writeLock.unlock();
         }
-        transactionRepository.save(transaction);
     }
 
-    public Set<Long> getTransactionIdsByType(String type) {
-        return transactionRepository.findIdsByType(type);
+    public List<Long> getTransactionIdsByType(String type) {
+        readLock.lock();
+        try {
+            return transactionRepository.findIdsByType(type).stream()
+                    .sorted()
+                    .toList();
+        } finally {
+            readLock.unlock();
+        }
     }
 
     /**
@@ -51,23 +68,28 @@ public class TransactionService {
      * @throws TransactionNotFoundException if no transaction exists with {@code transactionId}
      */
     public BigDecimal getTransitiveSum(Long transactionId) {
-        BigDecimal total = BigDecimal.ZERO;
-        Deque<Long> queue = new ArrayDeque<>();
-        Set<Long> visited = new HashSet<>();
+        readLock.lock();
+        try {
+            BigDecimal total = BigDecimal.ZERO;
+            Deque<Long> queue = new ArrayDeque<>();
+            Set<Long> visited = new HashSet<>();
 
-        queue.add(transactionId);
-        visited.add(transactionId);
+            queue.add(transactionId);
+            visited.add(transactionId);
 
-        while (!queue.isEmpty()) {
-            Long currentId = queue.poll();
-            total = total.add(amountOf(currentId));
-            for (Long childId : transactionRepository.findChildIdsByParentId(currentId)) {
-                if (visited.add(childId)) {
-                    queue.add(childId);
+            while (!queue.isEmpty()) {
+                Long currentId = queue.poll();
+                total = total.add(amountOf(currentId));
+                for (Long childId : transactionRepository.findChildIdsByParentId(currentId)) {
+                    if (visited.add(childId)) {
+                        queue.add(childId);
+                    }
                 }
             }
+            return total;
+        } finally {
+            readLock.unlock();
         }
-        return total;
     }
 
     private BigDecimal amountOf(Long id) {

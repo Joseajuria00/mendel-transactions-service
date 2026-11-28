@@ -7,7 +7,7 @@ import com.mendel.transactions.infrastructure.web.dto.TransactionSumResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import java.util.Set;
+import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,7 +43,7 @@ public class TransactionController {
 
     @GetMapping("/types/{type}")
     @Operation(summary = "Get transaction IDs by type")
-    public ResponseEntity<Set<Long>> getTransactionsByType(@PathVariable("type") String type) {
+    public ResponseEntity<List<Long>> getTransactionsByType(@PathVariable("type") String type) {
         return ResponseEntity.ok(transactionService.getTransactionIdsByType(type));
     }
 
